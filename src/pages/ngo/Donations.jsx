@@ -55,13 +55,12 @@ export default function Donations() {
       <span className="eyebrow">Community partners</span>
       <h1>Food for sharing</h1>
       <p className="intro">Unsold portions become available for NGO collection after pickup closes. Food past its consume-by time is always excluded.</p>
-      {currentUser.role !== "ngo" && <p className="notice">Switch to ShareShelf NGO in the demo user menu to view the NGO workspace.</p>}
       {error && <p role="alert" className="notice error">{error}</p>}
       {eligible.filter((item) => !collected.has(item.id)).length === 0 ? <div className="empty-state">No safe-to-donate portions are available right now.</div> : (
         <div className="listing-grid">{eligible.filter((item) => !collected.has(item.id)).map((listing) => <article className="panel" key={listing.id}>
           <span className="tag">safe to collect</span><h3>{listing.title}</h3>
           <p>{listing.remaining} portions · consume by {formatDateTime(listing.consume_by)}</p>
-          <button className="button" disabled={currentUser.role !== "ngo"} onClick={() => markCollected(listing)}>Mark collected (demo)</button>
+          <button className="button" disabled={currentUser.role !== "ngo"} onClick={() => markCollected(listing)}>Mark collected</button>
         </article>)}</div>
       )}
     </section>

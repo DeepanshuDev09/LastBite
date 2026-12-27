@@ -1,23 +1,47 @@
-import { demoListings } from "../data/demoData.js";
 import { isSupabaseConfigured, supabase } from "./supabase.js";
 
 export async function getListings() {
-  const localListings = JSON.parse(localStorage.getItem("lastbite-local-listings") ?? "[]");
-  if (!isSupabaseConfigured) return [...localListings, ...demoListings];
+  if (!isSupabaseConfigured) throw new Error("Configure Supabase to browse listings.");
   const { data, error } = await supabase
     .from("listings")
     .select("*")
     .gt("consume_by", new Date().toISOString())
     .order("pickup_deadline", { ascending: true });
   if (error) throw new Error(`Could not load listings from Supabase: ${error.message}`);
-  return [...localListings, ...(data ?? [])];
+  return data ?? [];
+}
+
+export async function createListing(listing) {
+  if (!isSupabaseConfigured) throw new Error("Configure Supabase to create listings.");
+
+  const { data, error } = await supabase.rpc("create_listing", {
+    p_title: listing.title,
+    p_quantity: listing.quantity,
+    p_price: listing.price,
+    p_prepared_at: listing.prepared_at,
+    p_consume_by: listing.consume_by,
+    p_pickup_deadline: listing.pickup_deadline,
+    p_allergens: listing.allergens,
+    p_taste_available: listing.taste_available,
+  });
+  if (error) throw new Error(`Could not save listing: ${error.message}`);
+  return data;
+}
+
+export async function getSellerListings(sellerId) {
+  if (!isSupabaseConfigured) throw new Error("Configure Supabase to load your listings.");
+
+  const { data, error } = await supabase
+    .from("listings")
+    .select("*")
+    .eq("seller_id", sellerId)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(`Could not load your listings from Supabase: ${error.message}`);
+  return data ?? [];
 }
 
 export async function getListing(id) {
-  const localListings = JSON.parse(localStorage.getItem("lastbite-local-listings") ?? "[]");
-  const local = [...localListings, ...demoListings].find((listing) => listing.id === id);
-  if (local && new Date(local.consume_by).getTime() > Date.now() && new Date(local.pickup_deadline).getTime() > Date.now()) return local;
-  if (!isSupabaseConfigured) return null;
+  if (!isSupabaseConfigured) throw new Error("Configure Supabase to load this listing.");
   const { data, error } = await supabase
     .from("listings")
     .select("*")

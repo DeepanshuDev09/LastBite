@@ -2,8 +2,8 @@ import { indiaDay } from "../utils/time.js";
 import { getCurrentPrice } from "../utils/pricing.js";
 import { createPickupCode } from "../utils/pickupCode.js";
 
-export function createDemoBooking({ listing, customer, wantsTaste, existingBookings }) {
-  if (customer.role !== "customer") throw new Error("Only demo customers can make a booking.");
+export function createBooking({ listing, customer, wantsTaste, existingBookings }) {
+  if (customer.role !== "customer") throw new Error("Only customer accounts can make a booking.");
   if (new Date(listing.consume_by).getTime() <= Date.now()) throw new Error("This food is past its consume-by time.");
   if (new Date(listing.pickup_deadline).getTime() <= Date.now()) throw new Error("The pickup deadline has passed.");
   const outstanding = existingBookings.filter((booking) => booking.listing_id === listing.id && booking.status === "reserved").length;

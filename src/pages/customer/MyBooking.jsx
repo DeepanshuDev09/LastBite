@@ -2,7 +2,6 @@ import React from "react";
 import { Link, useParams } from "react-router-dom";
 import PickupCode from "../../components/PickupCode.jsx";
 import { useApp } from "../../context/AppContext.jsx";
-import { demoListings } from "../../data/demoData.js";
 import { formatDateTime } from "../../utils/time.js";
 import { getBalanceDue } from "../../services/payments.js";
 
@@ -11,8 +10,7 @@ export default function MyBooking() {
   const { currentUser, getBookings } = useApp();
   const bookings = getBookings().filter((booking) => booking.customer_id === currentUser.id);
   const booking = bookingId === "latest" ? bookings[0] : bookings.find((item) => item.id === bookingId);
-  if (!booking) return <div className="empty-state"><h2>No booking yet</h2><p>Find a meal and reserve one portion to get your pickup code.</p><Link className="button" to="/">Browse food</Link></div>;
-  const listing = demoListings.find((item) => item.id === booking.listing_id);
+  if (!booking) return <div className="empty-state"><h2>No booking yet</h2><p>Find a meal and reserve one portion to get your pickup code.</p><Link className="button" to="/customer">Browse food</Link></div>;
 
   return (
     <section>
@@ -28,7 +26,7 @@ export default function MyBooking() {
         {booking.status === "reserved" && <PickupCode code={booking.pickup_code} />}
         {booking.status !== "reserved" && <p className="notice">This reservation is no longer active.</p>}
       </div>
-      <p><Link to="/">Continue browsing</Link></p>
+      <p><Link to="/customer">Continue browsing</Link></p>
     </section>
   );
 }

@@ -1,7 +1,6 @@
 import React from "react";
 import { useState } from "react";
 import { useApp } from "../../context/AppContext.jsx";
-import { demoListings } from "../../data/demoData.js";
 
 export default function VerifyCode() {
   const { currentUser, getBookings, updateBooking } = useApp();
@@ -10,8 +9,8 @@ export default function VerifyCode() {
   function verify(event) {
     event.preventDefault();
     const booking = getBookings().find((item) => item.pickup_code === code.trim() && item.status === "reserved");
-    if (currentUser.role !== "seller") return setResult("Switch to the seller demo user to verify a pickup.");
-    if (!booking || (booking.listing_seller_id !== currentUser.id && !demoListings.some((listing) => listing.id === booking.listing_id && listing.seller_id === currentUser.id))) {
+    if (currentUser.role !== "seller") return setResult("Only seller accounts can verify a pickup.");
+    if (!booking || booking.listing_seller_id !== currentUser.id) {
       return setResult("No active reservation matches that pickup code.");
     }
     updateBooking(booking.id, "completed");

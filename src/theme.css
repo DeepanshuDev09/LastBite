@@ -1,0 +1,14 @@
+:root {
+  color-scheme: light;
+  --tomato: #E8552D;
+  --dark: #1F1F1F;
+  --cream: #FFF8F1;
+  --green: #2E7D32;
+  --white: #FFFFFF;
+  --muted: #746E69;
+  --line: #F0E4D9;
+  --soft-tomato: #FDEBE5;
+  --soft-green: #E8F2E6;
+  --shadow: rgb(31 31 31 / 9%);
+  --font-body: "Poppins", sans-serif;
+}

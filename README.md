@@ -1,15 +1,70 @@
 # LastBite
 
-Neighbourhood surplus food marketplace demo built with React, Vite, and Supabase. The demo includes seeded seller/customer/NGO switching, discounted listings, taste-before-pay reservations, and donation-safe food visibility. Booking interactions are kept in browser storage; the Supabase client is read-only.
+LastBite helps neighbourhood kitchens share fresh surplus meals with customers and local NGOs. The app uses React, Vite, and Supabase Auth/Postgres.
 
 ## Start locally
 
 1. Install dependencies with `npm install`.
-2. For a live Supabase project, copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and the public anon/publishable key. Leave both blank to use the built-in demo listings.
+2. Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the project's URL and public anon/publishable key. Never use a service-role key in the browser.
 3. Run `npm run dev` and open the local URL.
 
-## Set up Supabase
+## Supabase setup
 
-In the Supabase SQL Editor, run `supabase/schema.sql`, then `supabase/seed.sql`. The schema intentionally grants the browser read access only; there are no direct client write policies. Demo data is not suitable for production.
+1. In Supabase **Authentication → Providers**, enable Email sign-in. Choose whether email confirmation is required for your project.
+2. In the SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql). It creates Auth-linked profiles, role-scoped RLS, and `public.create_listing`.
+3. Configure `.env.local`, then sign up through the app as a customer or seller. Seller signup requires a shop name and FSSAI number. The database creates the profile from the Auth signup metadata; the role cannot be changed through the app.
+4. To provision the NGO account, create its email/password user in **Authentication → Users**. Do not set `role=ngo` in user metadata. Replace `ngo@example.com` in [`supabase/seed.sql`](./supabase/seed.sql) with that account's email, then run the seed SQL. It promotes only that Auth-linked profile to NGO.
 
-See [docs/RULES.md](docs/RULES.md) for the business rules.
+For existing Milestone 1/2 databases, rerun `schema.sql` to migrate listing, booking, and donation ownership references to profiles. Legacy demo user rows remain locked from client access; listings without a real seller profile are excluded from Browse.
+
+Booking interactions remain browser-persisted from the previous milestone; this change secures account, route, and listing access without changing booking storage.
+
+Food photography uses Unsplash image URLs under the [Unsplash License](https://unsplash.com/license); the UI falls back to a coloured image surface if a photo cannot load.
+
+## Listing validation
+
+The browser calls `public.create_listing` without a seller ID. The function derives ownership from `auth.uid()`, checks the caller's seller profile, and validates the listing rules before writing. Direct inserts are not granted to browser roles. Sellers can read, update, and delete only their own listings; customers can read only safe listings.
+
+The server checks a non-empty food name (up to 120 characters), positive whole portions, a whole-rupee price of at least ₹40, a prepared time that is not in the future, a future pickup deadline and consume-by time, and consume-by at least one hour after pickup. These checks also run on listing updates.
+
+## Manual test cases
+
+1. **Customer cannot open seller pages:** create and log in as a customer, then visit `/seller`, `/seller/listings`, and `/seller/listings/new` directly. Each path must redirect to `/customer`; seller navigation and forms must not appear.
+2. **Customer cannot create a listing:** while signed in as a customer, attempt the SQL RPC test below using that customer's Auth UUID. It must report `Only a seller can create a listing`. A direct insert into `public.listings` must be denied to browser roles.
+3. **Seller can create a listing:** sign in as a seller, create a valid listing, and confirm it appears in **My listings** and customer Browse.
+4. **Invalid listing is rejected:** as a seller, try price ₹39, quantity 0, a past pickup deadline, a future prepared time, or consume-by less than one hour after pickup. The form/database must report an error and no listing should be added.
+5. **Seller ownership is isolated:** log in as Seller A and confirm their own listings appear in **My listings**. A seller cannot update or delete Seller B's rows; matching another seller's listing ID in an update/delete affects zero rows under RLS.
+6. **NGO signup is blocked:** customer/seller signup are the only options. NGO access works only for the account provisioned through the Supabase dashboard and seed step.
+
+Use this SQL to verify that a customer role cannot invoke listing creation. Replace the UUID, then run the whole block in the Supabase SQL Editor:
+
+```sql
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'CUSTOMER_AUTH_UUID', true);
+do $$
+begin
+  perform public.create_listing(
+    'Customer must not create',
+    1,
+    100,
+    now() - interval '10 minutes',
+    now() + interval '4 hours',
+    now() + interval '1 hour',
+    '{}'::text[],
+    false
+  );
+  raise exception 'TEST FAILED: customer created a listing';
+exception
+  when raise_exception then
+    if sqlerrm = 'Only a seller can create a listing' then
+      raise notice 'PASS: customer listing creation was rejected';
+    else
+      raise;
+    end if;
+end;
+$$;
+rollback;
+```
+
+See [`docs/RULES.md`](./docs/RULES.md) for the business rules.

@@ -1,64 +1,56 @@
 import React from "react";
-import { Link, NavLink, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
+import RequireRole from "./components/RequireRole.jsx";
+import RoleLayout from "./components/RoleLayout.jsx";
+import { AppProvider } from "./context/AppContext.jsx";
+import { Login, Signup } from "./pages/Auth.jsx";
 import Browse from "./pages/customer/Browse.jsx";
 import ListingDetail from "./pages/customer/ListingDetail.jsx";
 import MyBooking from "./pages/customer/MyBooking.jsx";
+import Landing from "./pages/Landing.jsx";
+import Donations from "./pages/ngo/Donations.jsx";
 import AddListing from "./pages/seller/AddListing.jsx";
+import Dashboard from "./pages/seller/Dashboard.jsx";
+import Listings from "./pages/seller/Listings.jsx";
 import Orders from "./pages/seller/Orders.jsx";
 import VerifyCode from "./pages/seller/VerifyCode.jsx";
-import Donations from "./pages/ngo/Donations.jsx";
-import { AppProvider, useApp } from "./context/AppContext.jsx";
+import "./theme.css";
 import "./styles.css";
 
-function Shell() {
-  const { currentUser, users, switchUser } = useApp();
-  const links = [
-    ["Browse food", "/"],
-    ["My booking", "/bookings/latest"],
-    ["Add a listing", "/seller/listings/new"],
-    ["Seller orders", "/seller/orders"],
-    ["Verify pickup", "/seller/verify"],
-    ["NGO donations", "/ngo/donations"],
-  ];
-
+function AppRoutes() {
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <Link className="brand" to="/" aria-label="LastBite home">
-          <span className="brand-mark">L</span>
-          <span>lastbite<span className="brand-dot">.</span></span>
-        </Link>
-        <nav className="main-nav" aria-label="Main navigation">
-          {links.map(([label, to]) => (
-            <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-        <label className="user-select">
-          <span>Demo user</span>
-          <select aria-label="Switch demo user" value={currentUser.id} onChange={(event) => switchUser(event.target.value)}>
-            {users.map((user) => <option key={user.id} value={user.id}>{user.name} · {user.role}</option>)}
-          </select>
-        </label>
-      </header>
-      <main className="page-content">
-        <Routes>
-          <Route path="/" element={<Browse />} />
-          <Route path="/listings/:listingId" element={<ListingDetail />} />
-          <Route path="/bookings/:bookingId" element={<MyBooking />} />
-          <Route path="/seller/listings/new" element={<AddListing />} />
-          <Route path="/seller/orders" element={<Orders />} />
-          <Route path="/seller/verify" element={<VerifyCode />} />
-          <Route path="/ngo/donations" element={<Donations />} />
-          <Route path="*" element={<Browse />} />
-        </Routes>
-      </main>
-      <footer className="footer">Good food deserves another chance. <span>Made for your neighbourhood.</span></footer>
-    </div>
+    <Routes>
+      <Route path="/" element={<Landing />} />
+      <Route path="/login" element={<Login />} />
+      <Route path="/signup" element={<Signup />} />
+      <Route element={<RequireRole role="customer" />}>
+        <Route path="/customer" element={<RoleLayout role="customer" />}>
+          <Route index element={<Browse />} />
+          <Route path="listings/:listingId" element={<ListingDetail />} />
+          <Route path="bookings" element={<Navigate to="latest" replace />} />
+          <Route path="bookings/:bookingId" element={<MyBooking />} />
+        </Route>
+      </Route>
+      <Route element={<RequireRole role="seller" />}>
+        <Route path="/seller" element={<RoleLayout role="seller" />}>
+          <Route index element={<Dashboard />} />
+          <Route path="listings/new" element={<AddListing />} />
+          <Route path="listings" element={<Listings />} />
+          <Route path="orders" element={<Orders />} />
+          <Route path="verify" element={<VerifyCode />} />
+        </Route>
+      </Route>
+      <Route element={<RequireRole role="ngo" />}>
+        <Route path="/ngo" element={<RoleLayout role="ngo" />}>
+          <Route index element={<Donations />} />
+          <Route path="donations" element={<Donations />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }
 
 export default function App() {
-  return <AppProvider><Shell /></AppProvider>;
+  return <AppProvider><AppRoutes /></AppProvider>;
 }
