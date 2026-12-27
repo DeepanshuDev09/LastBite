@@ -5,7 +5,7 @@ LastBite helps neighbourhood kitchens share fresh surplus meals with customers a
 ## Start locally
 
 1. Install dependencies with `npm install`.
-2. Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the project's URL and public anon/publishable key. Never use a service-role key in the browser.
+2. Copy `.env.example` to `.env.local` and set `SUPABASE_URL` and `SUPABASE_ANON_KEY` to the project's URL and public anon/publishable key. Never use a service-role or secret key in the browser.
 3. Run `npm run dev` and open the local URL.
 
 ## Supabase setup
