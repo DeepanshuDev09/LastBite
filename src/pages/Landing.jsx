@@ -33,6 +33,7 @@ export default function Landing() {
             <div className="hero-actions">
               <Link className="button" to="/customer">Order food</Link>
               <Link className="button secondary" to="/signup?role=seller">Sell surplus</Link>
+              <Link className="button secondary" to="/browse">Visit as guest</Link>
             </div>
           </div>
           <div className="landing-photo">
@@ -70,7 +71,7 @@ export default function Landing() {
             <span className="eyebrow">A little taste goes a long way</span>
             <h2>Taste First</h2>
             <p className="intro">Some kitchens offer a small taste at pickup. Try it before deciding whether to pay the remaining balance.</p>
-            <Link className="text-link" to="/customer">Explore meals <span aria-hidden="true">→</span></Link>
+            <Link className="text-link" to="/browse">Explore meals <span aria-hidden="true">→</span></Link>
           </div>
         </section>
       </main>

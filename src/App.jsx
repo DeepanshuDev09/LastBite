@@ -1,5 +1,6 @@
 import React from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import GuestLayout from "./components/GuestLayout.jsx";
 import RequireRole from "./components/RequireRole.jsx";
 import RoleLayout from "./components/RoleLayout.jsx";
 import { AppProvider } from "./context/AppContext.jsx";
@@ -23,6 +24,10 @@ function AppRoutes() {
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
+      <Route element={<GuestLayout />}>
+        <Route path="/browse" element={<Browse guest />} />
+        <Route path="/browse/listings/:listingId" element={<ListingDetail guest />} />
+      </Route>
       <Route element={<RequireRole role="customer" />}>
         <Route path="/customer" element={<RoleLayout role="customer" />}>
           <Route index element={<Browse />} />

@@ -5,18 +5,24 @@
 - NGO accounts are provisioned by an administrator; users cannot change their profile role.
 - Profiles use the same UUID as `auth.users.id`.
 - `/customer`, `/seller`, and `/ngo` areas require a matching signed-in role.
+- `/browse` and `/browse/listings/:listingId` are public, read-only guest routes; guests cannot reserve or access customer, seller, or NGO tools.
 - Listing creation runs through `public.create_listing`; the seller ID comes from `auth.uid()`.
 - Sellers can manage only their own listings. Customers cannot create listings.
 - Money is in whole rupees. One booking = 1 unit. Token = ₹10, part of the price.
 - The ₹10 token is a mock only; no payment is processed.
 - Listing price must be at least ₹40.
-- Discount is 30% at listing time, rising evenly to 50% at pickup_deadline.
+- Discount is 30% at listing time, rising linearly to 50% at pickup_deadline. Price is rounded to the nearest whole rupee. Reservation and on-screen pricing use the same formula.
+- A reservation stores its calculated locked price; later discounts do not change that booking.
 - consume_by is at least 1 hour after pickup_deadline.
 - Listing quantity is remaining stock. A successful reservation decrements it in the same transaction that creates the booking.
 - A booking holds for 20 minutes, never past pickup_deadline. Expired holds restore one portion exactly once.
 - A seller declining an active booking restores its portion; completing it does not.
+- For taste bookings, sellers record either liked (collect the remaining balance) or declined in VerifyCode. A decline requires a reason, records the mock-token refund, and restores the portion once.
+- A declined portion is browsable again only while its pickup deadline is still ahead. After pickup closes, released portions are available for an NGO donation while still before consume_by.
 - An expired/no-show booking forfeits the mock token; no real money is charged.
 - Pickup codes are unique six-digit numbers.
+- Sellers can preview only active codes for their own listings and complete a booking only through `public.verify_pickup_code` while that code remains valid.
+- NGOs can claim each listing's remaining portions once after pickup closes and mark their claim collected before consume_by.
 - Max 2 taste bookings per customer per day (India time).
 - Booking status: reserved, completed, declined, expired.
 - Food past consume_by is never shown or donated.

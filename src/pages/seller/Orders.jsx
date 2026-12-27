@@ -35,7 +35,7 @@ export default function Orders() {
     <section>
       <span className="eyebrow">Seller workspace</span>
       <h1>Reservations</h1>
-      <p className="intro">Review customer holds and confirm or decline pickup. Expired or declined holds release their portion.</p>
+      <p className="intro">Review customer holds. Verify a valid pickup code to complete a reservation, or decline it here to release its portion.</p>
       {error && <p role="alert" className="notice error">{error}</p>}
       {loading && <p className="notice">Loading reservations…</p>}
       {!loading && !error && orders.length === 0 && <div className="empty-state">No reservations yet.</div>}
@@ -47,7 +47,6 @@ export default function Orders() {
             <p className="muted">₹{booking.locked_price} · ₹{booking.token_amount} mock token · {booking.wants_taste ? "taste requested" : "no tasting"}</p>
             <p className="muted">Pickup code: {booking.pickup_code}</p>
             {booking.status === "reserved" && <div className="tag-row" style={{ marginTop: 12 }}>
-              <button className="button" disabled={updatingId === booking.id} onClick={() => updateStatus(booking.id, "completed")}>Complete</button>
               <button className="button secondary" disabled={updatingId === booking.id} onClick={() => updateStatus(booking.id, "declined")}>Decline</button>
             </div>}
           </article>

@@ -1,5 +1,5 @@
 import React from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useApp } from "../../context/AppContext.jsx";
 import { createListing } from "../../services/listings.js";
@@ -14,11 +14,14 @@ export default function AddListing() {
   const { currentUser } = useApp();
   const navigate = useNavigate();
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const submitInFlight = useRef(false);
   const [pickupDeadline, setPickupDeadline] = useState(() => asLocalInput(new Date(Date.now() + 3 * hour)));
   const [consumeBy, setConsumeBy] = useState(() => asLocalInput(new Date(Date.now() + 5 * hour)));
 
   async function submit(event) {
     event.preventDefault();
+    if (submitInFlight.current) return;
     setError("");
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
@@ -39,6 +42,8 @@ export default function AddListing() {
     if (Number.isNaN(consume.getTime())) return setError("Enter a valid consume-by time.");
     if (consume.getTime() < deadline.getTime() + hour) return setError("Consume-by must be at least 1 hour after pickup deadline.");
 
+    submitInFlight.current = true;
+    setSubmitting(true);
     try {
       await createListing({
         title,
@@ -54,6 +59,9 @@ export default function AddListing() {
       navigate("/seller/listings", { state: { notice: "Listing saved. It now appears in your listings." } });
     } catch (saveError) {
       setError(saveError.message);
+    } finally {
+      submitInFlight.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -73,7 +81,9 @@ export default function AddListing() {
         <label>Allergens, comma separated<input name="allergens" placeholder="dairy, peanuts" /></label>
         <label><span><input name="taste_available" type="checkbox" /> Allow a taste before payment</span></label>
         {error && <p role="alert" className="notice error">{error}</p>}
-        <button className="button" type="submit">Create listing</button>
+        <button className="button" type="submit" disabled={submitting}>
+          {submitting ? "Saving listing…" : "Create listing"}
+        </button>
         <p className="muted">Listings are checked again by the database before they are saved.</p>
       </form>
     </section>

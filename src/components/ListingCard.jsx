@@ -11,7 +11,7 @@ const foodPhotos = [
   "https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=900&q=80",
 ];
 
-export default function ListingCard({ listing, index = 0 }) {
+export default function ListingCard({ listing, index = 0, listingPath = "/customer/listings" }) {
   const [, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30000);
@@ -19,7 +19,7 @@ export default function ListingCard({ listing, index = 0 }) {
   }, []);
   return (
     <article className="listing-card">
-      <Link className="card-link" to={`/customer/listings/${listing.id}`}>
+      <Link className="card-link" to={`${listingPath}/${listing.id}`}>
         <div className="food-art">
           <img src={foodPhotos[index % foodPhotos.length]} alt={listing.title} loading="lazy" />
           <span className="discount-badge">{Math.round(getDiscountPercent(listing))}% off</span>

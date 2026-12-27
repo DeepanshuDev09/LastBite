@@ -1,9 +1,9 @@
 import { isSupabaseConfigured, supabase } from "./supabase.js";
-import { expireBookings } from "./bookings.js";
+import { expireBookingsBeforeRead } from "./bookings.js";
 
 export async function getListings() {
   if (!isSupabaseConfigured) throw new Error("Configure Supabase to browse listings.");
-  await expireBookings();
+  await expireBookingsBeforeRead();
   const { data, error } = await supabase
     .from("listings")
     .select("*")
@@ -33,7 +33,7 @@ export async function createListing(listing) {
 
 export async function getSellerListings(sellerId) {
   if (!isSupabaseConfigured) throw new Error("Configure Supabase to load your listings.");
-  await expireBookings();
+  await expireBookingsBeforeRead();
 
   const { data, error } = await supabase
     .from("listings")
@@ -46,7 +46,7 @@ export async function getSellerListings(sellerId) {
 
 export async function getListing(id) {
   if (!isSupabaseConfigured) throw new Error("Configure Supabase to load this listing.");
-  await expireBookings();
+  await expireBookingsBeforeRead();
   const { data, error } = await supabase
     .from("listings")
     .select("*")

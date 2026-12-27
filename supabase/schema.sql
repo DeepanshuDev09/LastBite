@@ -228,11 +228,22 @@ create table if not exists public.bookings (
   listing_title text,
   wants_taste boolean not null default false,
   status text not null default 'reserved' check (status in ('reserved', 'completed', 'declined', 'expired')),
+  decline_reason text,
+  token_refunded boolean not null default false,
   created_at timestamptz not null default now(),
   expires_at timestamptz not null
 );
 
 alter table public.bookings add column if not exists listing_title text;
+alter table public.bookings add column if not exists decline_reason text;
+alter table public.bookings add column if not exists token_refunded boolean not null default false;
+alter table public.bookings drop constraint if exists bookings_token_refund_requires_taste_decline_check;
+alter table public.bookings
+  add constraint bookings_token_refund_requires_taste_decline_check
+  check (
+    not token_refunded
+    or (wants_taste and status = 'declined' and nullif(btrim(decline_reason), '') is not null)
+  ) not valid;
 update public.bookings as booking
 set listing_title = listing.title
 from public.listings as listing
@@ -245,10 +256,15 @@ create table if not exists public.donations (
   listing_id uuid not null references public.listings(id) on delete restrict,
   ngo_id uuid not null references public.profiles(id) on delete restrict,
   quantity integer not null check (quantity > 0),
+  listing_title text,
   status text not null default 'pending' check (status in ('pending', 'collected', 'cancelled')),
+  claimed_at timestamptz not null default now(),
   collected_at timestamptz,
   check (status <> 'collected' or collected_at is not null)
 );
+
+alter table public.donations add column if not exists listing_title text;
+alter table public.donations add column if not exists claimed_at timestamptz not null default now();
 
 alter table public.bookings drop constraint if exists bookings_customer_id_fkey;
 alter table public.bookings drop constraint if exists bookings_customer_profile_fkey;
@@ -326,7 +342,7 @@ begin
     from public.bookings
     where status = 'reserved' and expires_at <= now()
     order by listing_id, id
-    for update skip locked
+    for update
   loop
     update public.bookings
     set status = 'expired'
@@ -347,6 +363,33 @@ begin
 end;
 $$;
 
+create or replace function public.calculate_listing_price(
+  p_price integer,
+  p_created_at timestamptz,
+  p_pickup_deadline timestamptz,
+  p_at timestamptz
+)
+returns integer
+language sql
+immutable
+as $$
+  with discount_progress as (
+    select case
+      when p_pickup_deadline <= p_created_at then 1::numeric
+      else greatest(
+        0::numeric,
+        least(
+          1::numeric,
+          extract(epoch from (p_at - p_created_at))
+          / extract(epoch from (p_pickup_deadline - p_created_at))
+        )
+      )
+    end as progress
+  )
+  select round(p_price * (1 - (30 + progress * 20) / 100))::integer
+  from discount_progress;
+$$;
+
 create or replace function public.reserve_listing(
   p_listing_id uuid,
   p_wants_taste boolean
@@ -365,8 +408,6 @@ declare
   reservation_time timestamptz := now();
   expires_at timestamptz;
   taste_bookings_today integer;
-  discount_progress numeric;
-  discount_percent numeric;
   locked_price integer;
   code_attempt integer;
 begin
@@ -420,20 +461,12 @@ begin
     end if;
   end if;
 
-  if listing.pickup_deadline <= listing.created_at then
-    discount_progress := 1;
-  else
-    discount_progress := greatest(
-      0,
-      least(
-        1,
-        extract(epoch from (reservation_time - listing.created_at))
-        / extract(epoch from (listing.pickup_deadline - listing.created_at))
-      )
-    );
-  end if;
-  discount_percent := 30 + discount_progress * 20;
-  locked_price := round(listing.price * (1 - discount_percent / 100));
+  locked_price := public.calculate_listing_price(
+    listing.price,
+    listing.created_at,
+    listing.pickup_deadline,
+    reservation_time
+  );
   expires_at := least(reservation_time + interval '20 minutes', listing.pickup_deadline);
 
   update public.listings
@@ -482,8 +515,8 @@ begin
   if v_seller_id is null or not public.is_seller_profile(v_seller_id) then
     raise exception 'Only a seller can update a booking';
   end if;
-  if p_status is null or p_status not in ('completed', 'declined') then
-    raise exception 'Booking status must be completed or declined';
+  if p_status is distinct from 'declined' then
+    raise exception 'Use verify_pickup_code to complete a reservation';
   end if;
 
   perform public.expire_bookings();
@@ -497,6 +530,9 @@ begin
 
   if not found then
     raise exception 'Booking not found for this seller';
+  end if;
+  if v_booking.wants_taste then
+    raise exception 'Use Verify pickup to record a taste decision';
   end if;
   if v_booking.status <> 'reserved' or v_booking.expires_at <= now() then
     raise exception 'This booking is no longer active';
@@ -514,6 +550,125 @@ begin
     if not found then
       raise exception 'Could not restore stock for declined booking %', v_booking.id;
     end if;
+  end if;
+
+  return v_booking;
+end;
+$$;
+
+create or replace function public.verify_pickup_code(
+  p_pickup_code text,
+  p_complete boolean
+)
+returns public.bookings
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_seller_id uuid := auth.uid();
+  v_booking public.bookings;
+begin
+  if v_seller_id is null or not public.is_seller_profile(v_seller_id) then
+    raise exception 'Only a seller can verify pickup codes';
+  end if;
+  if p_pickup_code is null or btrim(p_pickup_code) !~ '^[0-9]{6}$' then
+    raise exception 'Enter a valid six-digit pickup code';
+  end if;
+  if p_complete is null then
+    raise exception 'Completion choice must be specified';
+  end if;
+
+  perform public.expire_bookings();
+
+  select existing_booking.* into v_booking
+  from public.bookings as existing_booking
+  join public.listings as seller_listing on seller_listing.id = existing_booking.listing_id
+  where existing_booking.pickup_code = btrim(p_pickup_code)
+    and seller_listing.seller_id = v_seller_id
+  for update of existing_booking;
+
+  if not found then
+    raise exception 'No active reservation matches that pickup code';
+  end if;
+  if v_booking.status = 'expired' then
+    raise exception 'This pickup code has expired';
+  end if;
+  if v_booking.status <> 'reserved' then
+    raise exception 'This pickup code has already been used';
+  end if;
+  if v_booking.expires_at <= now() then
+    raise exception 'This pickup code has expired';
+  end if;
+
+  if p_complete then
+    update public.bookings
+    set status = 'completed'
+    where id = v_booking.id
+    returning * into v_booking;
+  end if;
+
+  return v_booking;
+end;
+$$;
+
+create or replace function public.decline_taste_booking(
+  p_pickup_code text,
+  p_reason text
+)
+returns public.bookings
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_seller_id uuid := auth.uid();
+  v_booking public.bookings;
+begin
+  if v_seller_id is null or not public.is_seller_profile(v_seller_id) then
+    raise exception 'Only a seller can decline a taste booking';
+  end if;
+  if p_pickup_code is null or btrim(p_pickup_code) !~ '^[0-9]{6}$' then
+    raise exception 'Enter a valid six-digit pickup code';
+  end if;
+  if p_reason is null or length(btrim(p_reason)) = 0 or length(btrim(p_reason)) > 500 then
+    raise exception 'Enter a decline reason between 1 and 500 characters';
+  end if;
+
+  perform public.expire_bookings();
+
+  select existing_booking.* into v_booking
+  from public.bookings as existing_booking
+  join public.listings as seller_listing on seller_listing.id = existing_booking.listing_id
+  where existing_booking.pickup_code = btrim(p_pickup_code)
+    and seller_listing.seller_id = v_seller_id
+  for update of existing_booking;
+
+  if not found then
+    raise exception 'No active reservation matches that pickup code';
+  end if;
+  if v_booking.status = 'expired' or v_booking.expires_at <= now() then
+    raise exception 'This pickup code has expired';
+  end if;
+  if v_booking.status <> 'reserved' then
+    raise exception 'This pickup code has already been used';
+  end if;
+  if not v_booking.wants_taste then
+    raise exception 'Only taste bookings can be declined through this action';
+  end if;
+
+  update public.bookings
+  set status = 'declined',
+      decline_reason = btrim(p_reason),
+      token_refunded = true
+  where id = v_booking.id
+  returning * into v_booking;
+
+  update public.listings
+  set quantity = quantity + 1
+  where id = v_booking.listing_id;
+  if not found then
+    raise exception 'Could not restore stock for declined booking %', v_booking.id;
   end if;
 
   return v_booking;
@@ -551,6 +706,115 @@ drop trigger if exists donations_enforce_demo_rules on public.donations;
 create trigger donations_enforce_demo_rules
 before insert or update on public.donations
 for each row execute function public.enforce_demo_donation_rules();
+
+create or replace function public.claim_donation(p_listing_id uuid)
+returns public.donations
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_ngo_id uuid := auth.uid();
+  v_role text;
+  v_listing public.listings;
+  v_donation public.donations;
+begin
+  if v_ngo_id is null then
+    raise exception 'Sign in as an NGO to claim food';
+  end if;
+
+  select role into v_role from public.profiles where id = v_ngo_id;
+  if v_role is distinct from 'ngo' then
+    raise exception 'Only an NGO can claim donations';
+  end if;
+
+  perform public.expire_bookings();
+
+  select listing.* into v_listing
+  from public.listings as listing
+  where listing.id = p_listing_id
+  for update;
+
+  if not found then
+    raise exception 'This listing is no longer available for donation';
+  end if;
+  if v_listing.pickup_deadline > now() then
+    raise exception 'Food cannot be claimed before the pickup deadline';
+  end if;
+  if v_listing.consume_by <= now() then
+    raise exception 'Food past consume-by cannot be donated';
+  end if;
+  if exists (
+    select 1
+    from public.donations as existing_donation
+    where existing_donation.listing_id = v_listing.id
+      and existing_donation.status in ('pending', 'collected')
+  ) then
+    raise exception 'This listing has already been claimed for donation';
+  end if;
+  if v_listing.quantity < 1 then
+    raise exception 'No unclaimed portions are available';
+  end if;
+
+  insert into public.donations (listing_id, ngo_id, quantity, listing_title, status)
+  values (v_listing.id, v_ngo_id, v_listing.quantity, v_listing.title, 'pending')
+  returning * into v_donation;
+
+  update public.listings
+  set quantity = 0
+  where id = v_listing.id and quantity = v_listing.quantity;
+  if not found then
+    raise exception 'Could not reserve listing portions for donation';
+  end if;
+
+  return v_donation;
+end;
+$$;
+
+create or replace function public.mark_donation_collected(p_donation_id uuid)
+returns public.donations
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_ngo_id uuid := auth.uid();
+  v_role text;
+  v_donation public.donations;
+begin
+  if v_ngo_id is null then
+    raise exception 'Sign in as an NGO to mark food collected';
+  end if;
+
+  select role into v_role from public.profiles where id = v_ngo_id;
+  if v_role is distinct from 'ngo' then
+    raise exception 'Only an NGO can mark donations collected';
+  end if;
+
+  select donation.* into v_donation
+  from public.donations as donation
+  where donation.id = p_donation_id and donation.ngo_id = v_ngo_id
+  for update;
+
+  if not found then
+    raise exception 'Donation claim not found';
+  end if;
+  if v_donation.status = 'collected' then
+    raise exception 'This donation has already been collected';
+  end if;
+  if v_donation.status <> 'pending' then
+    raise exception 'This donation claim is no longer active';
+  end if;
+
+  update public.donations
+  set status = 'collected',
+      collected_at = now()
+  where id = v_donation.id
+  returning * into v_donation;
+
+  return v_donation;
+end;
+$$;
 
 alter table public.listings enable row level security;
 alter table public.profiles enable row level security;
@@ -641,12 +905,21 @@ revoke all on function public.validate_listing_rules() from public;
 revoke all on function public.is_seller_profile(uuid) from public;
 revoke all on function public.create_listing(text, integer, integer, timestamptz, timestamptz, timestamptz, text[], boolean) from public;
 revoke all on function public.expire_bookings() from public;
+revoke all on function public.calculate_listing_price(integer, timestamptz, timestamptz, timestamptz) from public;
 revoke all on function public.reserve_listing(uuid, boolean) from public;
 revoke all on function public.set_booking_status(uuid, text) from public;
+revoke all on function public.verify_pickup_code(text, boolean) from public;
+revoke all on function public.decline_taste_booking(text, text) from public;
+revoke all on function public.claim_donation(uuid) from public;
+revoke all on function public.mark_donation_collected(uuid) from public;
 grant execute on function public.is_seller_profile(uuid) to anon, authenticated;
 grant execute on function public.create_listing(text, integer, integer, timestamptz, timestamptz, timestamptz, text[], boolean) to authenticated;
 grant execute on function public.expire_bookings() to authenticated;
 grant execute on function public.reserve_listing(uuid, boolean) to authenticated;
 grant execute on function public.set_booking_status(uuid, text) to authenticated;
+grant execute on function public.verify_pickup_code(text, boolean) to authenticated;
+grant execute on function public.decline_taste_booking(text, text) to authenticated;
+grant execute on function public.claim_donation(uuid) to authenticated;
+grant execute on function public.mark_donation_collected(uuid) to authenticated;
 
 notify pgrst, 'reload schema';

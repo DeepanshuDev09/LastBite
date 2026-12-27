@@ -1,0 +1,118 @@
+LASTBITE — SIX-SLIDE PITCH
+
+Accuracy note
+The project rules and code use email/password Supabase Auth, including
+signInWithPassword; login is not mocked in this implementation. The ₹10
+token/payment is mock-only. The pitch states that distinction accurately.
+
+SLIDE 1 — PROBLEM: GOOD FOOD CAN OUTLAST DEMAND
+- Neighbourhood kitchens can have prepared portions left near pickup time.
+- Customers may want a lower-cost way to buy a meal.
+- Food that remains unsold is time-sensitive and may go to waste.
+
+Speaker line:
+"LastBite focuses on a practical moment: good food is ready, but the original
+demand has passed."
+
+SLIDE 2 — SOLUTION: MATCH SURPLUS TO SOMEONE WHO CAN USE IT
+- Sellers list portions with allergens, preparation time, pickup deadline, and
+  consume-by time.
+- Customers browse listings and see discounts rise from 30% to 50% as pickup
+  approaches.
+- After pickup closes, eligible unsold portions can be claimed by an NGO before
+  consume-by.
+
+Speaker line:
+"We connect seller, customer, and NGO workflows around one listing and its
+remaining portions."
+
+SLIDE 3 — DEMO: FOLLOW ONE PORTION
+- Browse as a guest; open a listing and review allergens and its changing
+  price.
+- Sign in as a customer, reserve a portion, and see its locked price and pickup
+  code.
+- Show the seller's code verification and taste decision.
+- Show an NGO claiming eligible food and marking it collected.
+
+Speaker line:
+"The reservation locks its price and stock; the seller verifies pickup, and
+eligible leftovers can move to an NGO claim."
+
+Demo boundary:
+The ₹10 token is a mock; no payment is processed. Login uses Supabase Auth in
+the current code. Use demo accounts for the presentation.
+
+SLIDE 4 — WHY US: RULES BUILT INTO THE FLOW
+- Reservation checks and stock reduction happen transactionally in the
+  database.
+- Expired holds restore stock once; a booking's locked price does not change.
+- Pickup codes are seller-scoped; taste declines record a reason and restore
+  stock.
+- NGO claims reserve remaining portions once and exclude food past consume-by.
+
+Speaker line:
+"The distinction is not just listing food—it's handling the edge cases that
+determine who can reserve, verify, or claim it."
+
+SLIDE 5 — BUSINESS MODEL AND LEGAL: WHAT'S DECIDED, AND WHAT ISN'T
+- Business model: No revenue model is implemented or validated. A transaction
+  fee or seller subscription could be evaluated later; neither is a current
+  claim.
+- Current safeguards: Seller signup collects an FSSAI number; listings record
+  allergens and relevant food/pickup times.
+- Before launch: Get appropriate review of food-safety, consumer, privacy,
+  donation, and payment obligations. The app does not establish legal
+  compliance.
+
+Speaker line:
+"We have a workflow prototype, not proven unit economics or a claim of
+regulatory approval."
+
+SLIDE 6 — FUTURE SCOPE: VALIDATE BEFORE SCALING
+- Test the rules and operational flow with real sellers, customers, and NGO
+  participants.
+- Evaluate payment processing and the associated refunds and reconciliation.
+- Validate onboarding, food-handling practices, privacy, and the business
+  model.
+- Improve based on measured pilot results; no usage or impact figures are
+  claimed here.
+
+Speaker line:
+"The next step is validation: prove the workflow is useful and safe before
+making growth claims."
+
+BACKUP VIDEO SCRIPT
+"Meet LastBite: a way for neighbourhood kitchens to list surplus portions for
+customers and, after pickup closes, for NGO collection. As a guest, I can browse
+a listing and check its allergens, pickup deadline, and current price. With a
+customer demo account, I reserve a portion and receive a pickup code with a
+locked price. The seller verifies that code and records the pickup or taste
+decision. If portions remain after pickup closes and are still within their
+consume-by time, an NGO can claim and mark them collected. The ₹10 token shown
+here is mock-only; no payment is processed. Login in this implementation uses
+Supabase Auth. This is a prototype flow, not a claim of measured impact or legal
+approval."
+
+LIKELY JUDGE QUESTIONS
+
+1. Is the ₹10 token a real charge?
+   No. It is mock-only; there is no payment processing in this version.
+
+2. Is login mocked too?
+   No. The current code uses Supabase email/password Auth. For a demo, we can
+   use test accounts, but that does not make authentication mocked.
+
+3. How do you prevent two customers reserving the last portion?
+   The database reservation function locks the listing row, checks stock,
+   decrements quantity, and creates the booking in one transaction. That
+   behavior still needs verification against the configured Supabase database
+   before making a live reliability claim.
+
+4. How do you handle food safety and legal responsibility?
+   The app records allergens and food-related times, and excludes food past
+   consume-by. Those controls do not establish compliance; legal and operational
+   review is needed before launch.
+
+5. What traction or revenue do you have?
+   I have no verified user, partnership, revenue, or impact figures to report.
+   The revenue model is also not implemented or validated.

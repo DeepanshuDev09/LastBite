@@ -120,6 +120,7 @@ export function Signup() {
             {submitting ? "Creating account…" : "Create account"}
           </button>
         </form>
+        <p className="auth-switch">Want to look around first? <Link to="/browse">Visit as guest</Link></p>
         <p className="auth-switch">Already have an account? <Link to="/login">Log in</Link></p>
         <p className="muted">NGO accounts are created by the LastBite team.</p>
       </div>

@@ -1,5 +1,5 @@
 import React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import PriceTimer from "../../components/PriceTimer.jsx";
 import { useApp } from "../../context/AppContext.jsx";
@@ -8,7 +8,7 @@ import { reserveListing } from "../../services/bookings.js";
 import { getCurrentPrice, getDiscountPercent } from "../../utils/pricing.js";
 import { formatDateTime } from "../../utils/time.js";
 
-export default function ListingDetail() {
+export default function ListingDetail({ guest = false }) {
   const { listingId } = useParams();
   const navigate = useNavigate();
   const { currentUser } = useApp();
@@ -17,6 +17,7 @@ export default function ListingDetail() {
   const [error, setError] = useState("");
   const [wantsTaste, setWantsTaste] = useState(false);
   const [reserving, setReserving] = useState(false);
+  const reservationInFlight = useRef(false);
   const [, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -35,12 +36,14 @@ export default function ListingDetail() {
   if (loading) return <p className="notice">Loading food details…</p>;
   if (error) return <p role="alert" className="notice error">{error}</p>;
   if (!listing || new Date(listing.consume_by).getTime() <= Date.now() || new Date(listing.pickup_deadline).getTime() <= Date.now()) {
-    return <div className="empty-state"><h2>Listing unavailable</h2><Link to="/customer">Browse available food</Link></div>;
+    return <div className="empty-state"><h2>Listing unavailable</h2><Link to={guest ? "/browse" : "/customer"}>Browse available food</Link></div>;
   }
 
-  const notCustomer = currentUser.role !== "customer";
+  const notCustomer = guest || currentUser?.role !== "customer";
 
   async function reserve() {
+    if (reservationInFlight.current) return;
+    reservationInFlight.current = true;
     setError("");
     setReserving(true);
     try {
@@ -49,13 +52,14 @@ export default function ListingDetail() {
     } catch (bookingError) {
       setError(bookingError.message);
     } finally {
+      reservationInFlight.current = false;
       setReserving(false);
     }
   }
 
   return (
     <>
-      <p><Link className="muted" to="/customer">← Back to food</Link></p>
+      <p><Link className="muted" to={guest ? "/browse" : "/customer"}>← Back to food</Link></p>
       <div className="detail-layout">
         <section>
           <div className="food-art detail-art">
@@ -66,7 +70,9 @@ export default function ListingDetail() {
           </div>
           <span className="eyebrow">Neighbourhood kitchen</span>
           <h1>{listing.title}</h1>
-          <p className="intro">Reserve one fresh portion with a ₹10 mock token. Taste it at pickup, then decide whether to pay the remaining balance.</p>
+          <p className="intro">{guest
+            ? "Browse the food, allergens, and live price without an account. Sign in as a customer to reserve."
+            : "Reserve one fresh portion with a ₹10 mock token. Taste it at pickup, then decide whether to pay the remaining balance."}</p>
         </section>
         <aside className="panel">
           <div className="price-row"><span className="sale-price">₹{getCurrentPrice(listing)}</span><span className="original-price">₹{listing.price}</span></div>
@@ -83,16 +89,22 @@ export default function ListingDetail() {
                 .map((allergen) => <span className="tag" key={allergen}>{allergen}</span>)}
             </div>
           </div>
-          <label className="form-stack" style={{ margin: "16px 0" }}>
-            <span><input type="checkbox" checked={wantsTaste} onChange={(event) => setWantsTaste(event.target.checked)} disabled={!listing.taste_available} /> Taste before paying</span>
-          </label>
-          {notCustomer && <p className="notice">Log in with a customer account to reserve food.</p>}
-          <p className="notice">Mock payment only: no money is charged. The ₹10 token is part of the price; a no-show forfeits it in the demo.</p>
-          {error && <p role="alert" className="notice error">{error}</p>}
-          <button className="button" type="button" onClick={reserve} disabled={notCustomer || listing.quantity < 1 || reserving}>
-            {reserving ? "Reserving…" : "Reserve 1 portion · ₹10 mock token"}
-          </button>
-          <p className="muted">Held for up to 20 minutes, never beyond pickup deadline.</p>
+          {!guest && <>
+            <label className="form-stack" style={{ margin: "16px 0" }}>
+              <span><input type="checkbox" checked={wantsTaste} onChange={(event) => setWantsTaste(event.target.checked)} disabled={!listing.taste_available} /> Taste before paying</span>
+            </label>
+            {notCustomer && <p className="notice">Log in with a customer account to reserve food.</p>}
+            <p className="notice">Mock payment only: no money is charged. The ₹10 token is part of the price; a no-show forfeits it in the demo.</p>
+            {error && <p role="alert" className="notice error">{error}</p>}
+            <button className="button" type="button" onClick={reserve} disabled={notCustomer || listing.quantity < 1 || reserving}>
+              {reserving ? "Reserving…" : "Reserve 1 portion · ₹10 mock token"}
+            </button>
+            <p className="muted">Held for up to 20 minutes, never beyond pickup deadline.</p>
+          </>}
+          {guest && <div className="hero-actions">
+            <Link className="button" to="/login">Log in to reserve</Link>
+            <Link className="button secondary" to="/signup?role=customer">Register as customer</Link>
+          </div>}
         </aside>
       </div>
     </>
