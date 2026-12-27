@@ -11,7 +11,12 @@ async function fetchProfile(userId) {
     .select(PROFILE_FIELDS)
     .eq("id", userId)
     .single();
-  if (error) throw new Error(`Could not load your account profile: ${error.message}`);
+  if (error) {
+    if (error.code === "PGRST205" || /Could not find the table 'public\.profiles' in the schema cache/i.test(error.message)) {
+      throw new Error("Your Supabase database is missing public.profiles. Run supabase/schema.sql in the Supabase SQL Editor. If the table already exists, run NOTIFY pgrst, 'reload schema'; then refresh and log in again.");
+    }
+    throw new Error(`Could not load your account profile: ${error.message}`);
+  }
   return data;
 }
 
@@ -115,10 +120,12 @@ export function AppProvider({ children }) {
     },
     async signUp({ email, password, role, shopName, fssaiNumber }) {
       const client = requireSupabase();
+      const emailRedirectTo = import.meta.env.WEBSITE_LINK?.trim();
       const { data, error } = await client.auth.signUp({
         email,
         password,
         options: {
+          ...(emailRedirectTo ? { emailRedirectTo } : {}),
           data: {
             role,
             ...(role === "seller" ? { shop_name: shopName, fssai_number: fssaiNumber } : {}),

@@ -5,17 +5,19 @@ LastBite helps neighbourhood kitchens share fresh surplus meals with customers a
 ## Start locally
 
 1. Install dependencies with `npm install`.
-2. Copy `.env.example` to `.env.local` and set `SUPABASE_URL` and `SUPABASE_ANON_KEY` to the project's URL and public anon/publishable key. Never use a service-role or secret key in the browser.
-3. Run `npm run dev` and open the local URL.
+2. Copy `.env.example` to `.env.local` and set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `WEBSITE_LINK`. The website link is the confirmation-email redirect URL. Never use a service-role or secret key in the browser.
+3. Run `npm run dev` and open the local URL. Restart Vite after changing environment values.
 
 ## Supabase setup
 
-1. In Supabase **Authentication → Providers**, enable Email sign-in. Choose whether email confirmation is required for your project.
+1. In Supabase **Authentication → Providers**, enable Email sign-in. Choose whether email confirmation is required for your project. Add the exact `WEBSITE_LINK` value to **Authentication → URL Configuration → Redirect URLs**.
 2. In the SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql). It creates Auth-linked profiles, role-scoped RLS, `public.create_listing`, and the transactional reservation/expiry functions.
 3. Configure `.env.local`, then sign up through the app as a customer or seller. Seller signup requires a shop name and FSSAI number. The database creates the profile from the Auth signup metadata; the role cannot be changed through the app.
 4. To provision the NGO account, create its email/password user in **Authentication → Users**. Do not set `role=ngo` in user metadata. Replace `ngo@example.com` in [`supabase/seed.sql`](./supabase/seed.sql) with that account's email, then run the seed SQL. It promotes only that Auth-linked profile to NGO.
 
 For existing Milestone 1/2 databases, rerun `schema.sql` to migrate listing, booking, and donation ownership references to profiles. Legacy demo user rows remain locked from client access; listings without a real seller profile are excluded from Browse.
+
+If login reports that `public.profiles` is missing from the schema cache, run the full `supabase/schema.sql` in the SQL Editor. It creates/backfills profiles and requests a PostgREST schema-cache reload. If the table already exists, the SQL Editor can run `NOTIFY pgrst, 'reload schema';` by itself.
 
 Customer bookings are stored in Supabase. `reserve_listing` locks a listing row, validates current stock and rules, decrements quantity, and creates the booking in one transaction. `expire_bookings` expires timed-out holds and restores each reserved portion only once. Browse, listing detail, booking pages, and seller reservations run expiry before loading/reserving. Sellers can complete or decline their own reservations through `set_booking_status`; a decline restores stock. Listing quantity is the remaining stock count.
 

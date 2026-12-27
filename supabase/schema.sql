@@ -648,3 +648,5 @@ grant execute on function public.create_listing(text, integer, integer, timestam
 grant execute on function public.expire_bookings() to authenticated;
 grant execute on function public.reserve_listing(uuid, boolean) to authenticated;
 grant execute on function public.set_booking_status(uuid, text) to authenticated;
+
+notify pgrst, 'reload schema';
