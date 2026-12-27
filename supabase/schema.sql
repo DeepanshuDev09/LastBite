@@ -78,7 +78,7 @@ create table if not exists public.listings (
   id uuid primary key default gen_random_uuid(),
   seller_id uuid not null references public.profiles(id) on delete restrict,
   title text not null check (length(trim(title)) > 0),
-  quantity integer not null check (quantity > 0),
+  quantity integer not null check (quantity >= 0),
   price integer not null check (price >= 40),
   created_at timestamptz not null default now(),
   prepared_at timestamptz not null,
@@ -95,16 +95,22 @@ alter table public.listings drop constraint if exists listings_seller_profile_fk
 alter table public.listings
   add constraint listings_seller_profile_fkey
   foreign key (seller_id) references public.profiles(id) on delete restrict not valid;
+alter table public.listings drop constraint if exists listings_quantity_check;
+alter table public.listings drop constraint if exists listings_quantity_nonnegative_check;
+alter table public.listings
+  add constraint listings_quantity_nonnegative_check check (quantity >= 0) not valid;
 
 create or replace function public.validate_listing_rules()
 returns trigger
 language plpgsql
 as $$
+declare
+  validate_dates boolean;
 begin
   if new.title is null or length(btrim(new.title)) = 0 or length(btrim(new.title)) > 120 then
     raise exception 'Food name must be between 1 and 120 characters';
   end if;
-  if new.quantity is null or new.quantity < 1 then
+  if new.quantity is null or new.quantity < 0 or (tg_op = 'INSERT' and new.quantity < 1) then
     raise exception 'Enter at least one portion';
   end if;
   if new.price is null or new.price < 40 then
@@ -113,20 +119,30 @@ begin
   if new.prepared_at is null or new.consume_by is null or new.pickup_deadline is null then
     raise exception 'Prepared-at, pickup-deadline, and consume-by times are required';
   end if;
-  if new.prepared_at > now() then
-    raise exception 'Prepared at cannot be in the future';
-  end if;
-  if new.pickup_deadline <= now() then
-    raise exception 'Pickup deadline must be in the future';
-  end if;
-  if new.consume_by <= now() then
-    raise exception 'Consume-by must be in the future';
-  end if;
   if new.consume_by < new.pickup_deadline + interval '1 hour' then
     raise exception 'Consume-by must be at least 1 hour after pickup deadline';
   end if;
   if new.prepared_at > new.consume_by then
     raise exception 'Prepared at must be before consume-by';
+  end if;
+  if tg_op = 'INSERT' then
+    validate_dates := true;
+  else
+    validate_dates :=
+      new.prepared_at is distinct from old.prepared_at
+      or new.pickup_deadline is distinct from old.pickup_deadline
+      or new.consume_by is distinct from old.consume_by;
+  end if;
+  if validate_dates then
+    if new.prepared_at > now() then
+      raise exception 'Prepared at cannot be in the future';
+    end if;
+    if new.pickup_deadline <= now() then
+      raise exception 'Pickup deadline must be in the future';
+    end if;
+    if new.consume_by <= now() then
+      raise exception 'Consume-by must be in the future';
+    end if;
   end if;
   return new;
 end;
@@ -209,11 +225,20 @@ create table if not exists public.bookings (
   pickup_code text not null check (pickup_code ~ '^[0-9]{6}$'),
   locked_price integer not null check (locked_price >= 10),
   token_amount integer not null default 10 check (token_amount = 10 and locked_price >= token_amount),
+  listing_title text,
   wants_taste boolean not null default false,
   status text not null default 'reserved' check (status in ('reserved', 'completed', 'declined', 'expired')),
   created_at timestamptz not null default now(),
   expires_at timestamptz not null
 );
+
+alter table public.bookings add column if not exists listing_title text;
+update public.bookings as booking
+set listing_title = listing.title
+from public.listings as listing
+where booking.listing_id = listing.id and booking.listing_title is null;
+create unique index if not exists bookings_pickup_code_unique_idx on public.bookings(pickup_code);
+create index if not exists bookings_expiration_idx on public.bookings(expires_at) where status = 'reserved';
 
 create table if not exists public.donations (
   id uuid primary key default gen_random_uuid(),
@@ -281,6 +306,219 @@ drop trigger if exists bookings_enforce_demo_rules on public.bookings;
 create trigger bookings_enforce_demo_rules
 before insert or update of listing_id, created_at, expires_at, status on public.bookings
 for each row execute function public.enforce_demo_booking_rules();
+
+create or replace function public.expire_bookings()
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  expired_hold record;
+  expired_count integer := 0;
+begin
+  if auth.uid() is null then
+    raise exception 'Sign in to expire booking holds';
+  end if;
+
+  for expired_hold in
+    select id, listing_id
+    from public.bookings
+    where status = 'reserved' and expires_at <= now()
+    order by listing_id, id
+    for update skip locked
+  loop
+    update public.bookings
+    set status = 'expired'
+    where id = expired_hold.id and status = 'reserved';
+
+    if found then
+      update public.listings
+      set quantity = quantity + 1
+      where id = expired_hold.listing_id;
+      if not found then
+        raise exception 'Could not restore stock for expired booking %', expired_hold.id;
+      end if;
+      expired_count := expired_count + 1;
+    end if;
+  end loop;
+
+  return expired_count;
+end;
+$$;
+
+create or replace function public.reserve_listing(
+  p_listing_id uuid,
+  p_wants_taste boolean
+)
+returns public.bookings
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_customer_id uuid := auth.uid();
+  customer_role text;
+  listing public.listings;
+  reserved_booking public.bookings;
+  pickup_code text;
+  reservation_time timestamptz := now();
+  expires_at timestamptz;
+  taste_bookings_today integer;
+  discount_progress numeric;
+  discount_percent numeric;
+  locked_price integer;
+  code_attempt integer;
+begin
+  if v_customer_id is null then
+    raise exception 'Sign in as a customer to reserve food';
+  end if;
+
+  select role into customer_role
+  from public.profiles
+  where id = v_customer_id
+  for update;
+  if customer_role is distinct from 'customer' then
+    raise exception 'Only a customer can reserve food';
+  end if;
+  if p_wants_taste is null then
+    raise exception 'Taste preference must be specified';
+  end if;
+
+  perform public.expire_bookings();
+
+  select available_listing.* into listing
+  from public.listings as available_listing
+  where available_listing.id = p_listing_id
+  for update;
+
+  if not found then
+    raise exception 'This listing is no longer available';
+  end if;
+  if listing.consume_by <= reservation_time then
+    raise exception 'This listing is no longer available';
+  end if;
+  if listing.pickup_deadline <= reservation_time then
+    raise exception 'The pickup deadline has passed';
+  end if;
+  if listing.quantity < 1 then
+    raise exception 'No portions are left to reserve';
+  end if;
+  if p_wants_taste and not listing.taste_available then
+    raise exception 'Tasting is not available for this listing';
+  end if;
+
+  if p_wants_taste then
+    select count(*) into taste_bookings_today
+    from public.bookings as existing_booking
+    where existing_booking.customer_id = v_customer_id
+      and existing_booking.wants_taste
+      and (existing_booking.created_at at time zone 'Asia/Kolkata')::date =
+          (reservation_time at time zone 'Asia/Kolkata')::date;
+    if taste_bookings_today >= 2 then
+      raise exception 'Daily taste booking limit reached (2 per customer, India time)';
+    end if;
+  end if;
+
+  if listing.pickup_deadline <= listing.created_at then
+    discount_progress := 1;
+  else
+    discount_progress := greatest(
+      0,
+      least(
+        1,
+        extract(epoch from (reservation_time - listing.created_at))
+        / extract(epoch from (listing.pickup_deadline - listing.created_at))
+      )
+    );
+  end if;
+  discount_percent := 30 + discount_progress * 20;
+  locked_price := round(listing.price * (1 - discount_percent / 100));
+  expires_at := least(reservation_time + interval '20 minutes', listing.pickup_deadline);
+
+  update public.listings
+  set quantity = quantity - 1
+  where id = listing.id and quantity > 0;
+  if not found then
+    raise exception 'No portions are left to reserve';
+  end if;
+
+  for code_attempt in 1..20 loop
+    pickup_code := lpad(floor(random() * 1000000)::integer::text, 6, '0');
+    begin
+      insert into public.bookings (
+        listing_id, customer_id, pickup_code, locked_price, token_amount,
+        listing_title, wants_taste, status, created_at, expires_at
+      ) values (
+        listing.id, v_customer_id, pickup_code, locked_price, 10,
+        listing.title, p_wants_taste, 'reserved', reservation_time, expires_at
+      )
+      returning * into reserved_booking;
+      return reserved_booking;
+    exception when unique_violation then
+      if code_attempt = 20 then
+        raise exception 'Could not generate a unique pickup code. Please try again.';
+      end if;
+    end;
+  end loop;
+
+  raise exception 'Could not create the reservation';
+end;
+$$;
+
+create or replace function public.set_booking_status(
+  p_booking_id uuid,
+  p_status text
+)
+returns public.bookings
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_seller_id uuid := auth.uid();
+  v_booking public.bookings;
+begin
+  if v_seller_id is null or not public.is_seller_profile(v_seller_id) then
+    raise exception 'Only a seller can update a booking';
+  end if;
+  if p_status is null or p_status not in ('completed', 'declined') then
+    raise exception 'Booking status must be completed or declined';
+  end if;
+
+  perform public.expire_bookings();
+
+  select existing_booking.* into v_booking
+  from public.bookings as existing_booking
+  join public.listings as seller_listing on seller_listing.id = existing_booking.listing_id
+  where existing_booking.id = p_booking_id
+    and seller_listing.seller_id = v_seller_id
+  for update of existing_booking;
+
+  if not found then
+    raise exception 'Booking not found for this seller';
+  end if;
+  if v_booking.status <> 'reserved' or v_booking.expires_at <= now() then
+    raise exception 'This booking is no longer active';
+  end if;
+
+  update public.bookings
+  set status = p_status
+  where id = v_booking.id
+  returning * into v_booking;
+
+  if p_status = 'declined' then
+    update public.listings
+    set quantity = quantity + 1
+    where id = v_booking.listing_id;
+    if not found then
+      raise exception 'Could not restore stock for declined booking %', v_booking.id;
+    end if;
+  end if;
+
+  return v_booking;
+end;
+$$;
 
 create or replace function public.enforce_demo_donation_rules()
 returns trigger
@@ -402,5 +640,11 @@ revoke all on function public.create_profile_for_auth_user() from public;
 revoke all on function public.validate_listing_rules() from public;
 revoke all on function public.is_seller_profile(uuid) from public;
 revoke all on function public.create_listing(text, integer, integer, timestamptz, timestamptz, timestamptz, text[], boolean) from public;
+revoke all on function public.expire_bookings() from public;
+revoke all on function public.reserve_listing(uuid, boolean) from public;
+revoke all on function public.set_booking_status(uuid, text) from public;
 grant execute on function public.is_seller_profile(uuid) to anon, authenticated;
 grant execute on function public.create_listing(text, integer, integer, timestamptz, timestamptz, timestamptz, text[], boolean) to authenticated;
+grant execute on function public.expire_bookings() to authenticated;
+grant execute on function public.reserve_listing(uuid, boolean) to authenticated;
+grant execute on function public.set_booking_status(uuid, text) to authenticated;

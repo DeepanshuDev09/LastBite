@@ -8,10 +8,15 @@
 - Listing creation runs through `public.create_listing`; the seller ID comes from `auth.uid()`.
 - Sellers can manage only their own listings. Customers cannot create listings.
 - Money is in whole rupees. One booking = 1 unit. Token = ₹10, part of the price.
+- The ₹10 token is a mock only; no payment is processed.
 - Listing price must be at least ₹40.
 - Discount is 30% at listing time, rising evenly to 50% at pickup_deadline.
 - consume_by is at least 1 hour after pickup_deadline.
-- A booking holds for 20 minutes, never past pickup_deadline.
+- Listing quantity is remaining stock. A successful reservation decrements it in the same transaction that creates the booking.
+- A booking holds for 20 minutes, never past pickup_deadline. Expired holds restore one portion exactly once.
+- A seller declining an active booking restores its portion; completing it does not.
+- An expired/no-show booking forfeits the mock token; no real money is charged.
+- Pickup codes are unique six-digit numbers.
 - Max 2 taste bookings per customer per day (India time).
 - Booking status: reserved, completed, declined, expired.
 - Food past consume_by is never shown or donated.

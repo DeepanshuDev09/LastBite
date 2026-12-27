@@ -5,7 +5,7 @@ import { getListings } from "../../services/listings.js";
 import { formatDateTime } from "../../utils/time.js";
 
 export default function Donations() {
-  const { currentUser, getBookings } = useApp();
+  const { currentUser } = useApp();
   const [eligible, setEligible] = useState([]);
   const [error, setError] = useState("");
   const [collected, setCollected] = useState(() => new Set(JSON.parse(localStorage.getItem("lastbite-demo-donations") ?? "[]")));
@@ -14,36 +14,34 @@ export default function Donations() {
     getListings()
       .then((items) => {
         const now = Date.now();
-        const completed = getBookings().filter((booking) => booking.status === "completed");
         if (active) setEligible(items
           .filter((item) => new Date(item.pickup_deadline).getTime() <= now && new Date(item.consume_by).getTime() > now)
           .map((item) => ({
             ...item,
-            remaining: Math.max(0, item.quantity - completed.filter((booking) => booking.listing_id === item.id).length),
+            remaining: item.quantity,
           }))
           .filter((item) => item.remaining > 0));
       })
       .catch((loadError) => { if (active) setError(loadError.message); });
     return () => { active = false; };
-  }, [getBookings]);
+  }, []);
   useEffect(() => {
     const timer = window.setInterval(() => {
       getListings()
         .then((items) => {
           const now = Date.now();
-          const completed = getBookings().filter((booking) => booking.status === "completed");
           setEligible(items
             .filter((item) => new Date(item.pickup_deadline).getTime() <= now && new Date(item.consume_by).getTime() > now)
             .map((item) => ({
               ...item,
-              remaining: Math.max(0, item.quantity - completed.filter((booking) => booking.listing_id === item.id).length),
+              remaining: item.quantity,
             }))
             .filter((item) => item.remaining > 0));
         })
         .catch((loadError) => setError(loadError.message));
     }, 30000);
     return () => window.clearInterval(timer);
-  }, [getBookings]);
+  }, []);
   function markCollected(listing) {
     if (currentUser.role !== "ngo" || new Date(listing.consume_by).getTime() <= Date.now()) return;
     const next = new Set(collected).add(listing.id);

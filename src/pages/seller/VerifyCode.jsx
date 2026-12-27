@@ -1,22 +1,36 @@
-import React from "react";
-import { useState } from "react";
+import React, { useState } from "react";
 import { useApp } from "../../context/AppContext.jsx";
+import { getSellerBookings, setBookingStatus } from "../../services/bookings.js";
 
 export default function VerifyCode() {
-  const { currentUser, getBookings, updateBooking } = useApp();
+  const { currentUser } = useApp();
   const [code, setCode] = useState("");
   const [result, setResult] = useState("");
-  function verify(event) {
+  const [error, setError] = useState("");
+  const [verifying, setVerifying] = useState(false);
+
+  async function verify(event) {
     event.preventDefault();
-    const booking = getBookings().find((item) => item.pickup_code === code.trim() && item.status === "reserved");
-    if (currentUser.role !== "seller") return setResult("Only seller accounts can verify a pickup.");
-    if (!booking || booking.listing_seller_id !== currentUser.id) {
-      return setResult("No active reservation matches that pickup code.");
+    setResult("");
+    setError("");
+    setVerifying(true);
+    try {
+      const bookings = await getSellerBookings(currentUser.id);
+      const booking = bookings.find((item) => item.pickup_code === code.trim() && item.status === "reserved");
+      if (!booking) {
+        setResult("No active reservation matches that pickup code.");
+        return;
+      }
+      await setBookingStatus(booking.id, "completed");
+      setResult("Pickup verified. Booking marked completed.");
+      setCode("");
+    } catch (verifyError) {
+      setError(verifyError.message);
+    } finally {
+      setVerifying(false);
     }
-    updateBooking(booking.id, "completed");
-    setResult("Pickup verified. Booking marked completed.");
-    setCode("");
   }
+
   return (
     <section>
       <span className="eyebrow">Seller workspace</span>
@@ -24,7 +38,8 @@ export default function VerifyCode() {
       <p className="intro">Enter the six-digit code shown in a customer's booking.</p>
       <form className="form-stack panel" onSubmit={verify}>
         <label>Pickup code<input value={code} onChange={(event) => setCode(event.target.value)} inputMode="numeric" pattern="[0-9]{6}" maxLength="6" required /></label>
-        <button className="button" type="submit">Verify and complete</button>
+        <button className="button" type="submit" disabled={verifying}>{verifying ? "Verifying…" : "Verify and complete"}</button>
+        {error && <p role="alert" className="notice error">{error}</p>}
         {result && <p role="status" className="notice">{result}</p>}
       </form>
     </section>
