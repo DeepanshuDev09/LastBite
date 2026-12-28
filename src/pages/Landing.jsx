@@ -31,7 +31,7 @@ export default function Landing() {
             <h1>Good food, half the price, zero waste</h1>
             <p className="intro">Discover surplus meals from local kitchens, or share the food you’ve prepared with your community.</p>
             <div className="hero-actions">
-              <Link className="button" to="/customer">Order food</Link>
+              <Link className="button" to="/customer/browse">Order food</Link>
               <Link className="button secondary" to="/signup?role=seller">Sell surplus</Link>
               <Link className="button secondary" to="/browse">Visit as guest</Link>
             </div>

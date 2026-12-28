@@ -3,7 +3,7 @@ import { supabase } from "../services/supabase.js";
 
 const AppContext = createContext(null);
 const BOOKINGS_KEY = "lastbite-demo-bookings";
-const PROFILE_FIELDS = "id, display_name, role, shop_name, fssai_number";
+const PROFILE_FIELDS = "id, display_name, role, shop_name, fssai_number, shop_latitude, shop_longitude";
 
 async function fetchProfile(userId) {
   const { data, error } = await supabase

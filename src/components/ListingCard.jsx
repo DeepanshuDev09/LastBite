@@ -63,6 +63,18 @@ export default function ListingCard({ listing, index = 0, listingPath = "/custom
           <div className="card-foot"><span>{listing.quantity > 3 ? `${listing.quantity} portions` : ""}</span><span>{timeLeft(listing.pickup_deadline)}</span></div>
         </div>
       </Link>
+      {listing.shop_name && (
+        <div className="listing-location">
+          <span>{listing.shop_name}{listing.distance_km != null ? ` · ${listing.distance_km.toFixed(1)} km away` : ""}</span>
+          <a
+            href={`https://www.google.com/maps/dir/?api=1&destination=${listing.shop_latitude},${listing.shop_longitude}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Directions
+          </a>
+        </div>
+      )}
     </article>
   );
 }

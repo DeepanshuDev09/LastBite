@@ -4,15 +4,18 @@ import { useApp } from "../context/AppContext.jsx";
 
 const navigation = {
   customer: [
-    ["Browse food", "/customer"],
+    ["Dashboard", "/customer"],
+    ["Browse food", "/customer/browse"],
     ["My bookings", "/customer/bookings/latest"],
   ],
   seller: [
     ["Dashboard", "/seller"],
+    ["Shop location", "/seller/location"],
     ["Add listing", "/seller/listings/new"],
     ["My listings", "/seller/listings"],
     ["Reservations", "/seller/orders"],
     ["Verify pickup", "/seller/verify"],
+    ["Ratings", "/seller/ratings"],
   ],
   ngo: [
     ["Donations", "/ngo"],

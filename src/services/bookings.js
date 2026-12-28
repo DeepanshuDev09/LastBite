@@ -94,3 +94,26 @@ export async function declineTasteBooking(pickupCode, reason) {
   if (!booking) throw new Error("The declined booking was not returned by the server.");
   return booking;
 }
+
+export async function submitBookingRating(bookingId, rating, complaintType, comment) {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc("submit_booking_rating", {
+    p_booking_id: bookingId,
+    p_rating: rating,
+    p_complaint_type: complaintType || null,
+    p_comment: comment?.trim() || null,
+  });
+  if (error) throw new Error(error.message);
+  const submitted = Array.isArray(data) ? data[0] : data;
+  if (!submitted) throw new Error("The rating was not saved.");
+  return submitted;
+}
+
+export async function getMyBookingRating(bookingId) {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc("get_my_booking_rating", {
+    p_booking_id: bookingId,
+  });
+  if (error) throw new Error(`Could not load your rating: ${error.message}`);
+  return Array.isArray(data) ? data[0] ?? null : data ?? null;
+}

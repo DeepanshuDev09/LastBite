@@ -36,7 +36,7 @@ export default function ListingDetail({ guest = false }) {
   if (loading) return <p className="notice">Loading food details…</p>;
   if (error) return <p role="alert" className="notice error">{error}</p>;
   if (!listing || new Date(listing.consume_by).getTime() <= Date.now() || new Date(listing.pickup_deadline).getTime() <= Date.now()) {
-    return <div className="empty-state"><h2>Listing unavailable</h2><Link to={guest ? "/browse" : "/customer"}>Browse available food</Link></div>;
+    return <div className="empty-state"><h2>Listing unavailable</h2><Link to={guest ? "/browse" : "/customer/browse"}>Browse available food</Link></div>;
   }
 
   const notCustomer = guest || currentUser?.role !== "customer";
@@ -66,7 +66,7 @@ export default function ListingDetail({ guest = false }) {
 
   return (
     <>
-      <p><Link className="muted" to={guest ? "/browse" : "/customer"}>← Back to food</Link></p>
+      <p><Link className="muted" to={guest ? "/browse" : "/customer/browse"}>← Back to food</Link></p>
       <div className="detail-layout">
         <section>
           <div className="food-art detail-art">
