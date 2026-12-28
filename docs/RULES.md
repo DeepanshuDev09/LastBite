@@ -11,7 +11,11 @@
 - Money is in whole rupees. One booking = 1 unit. Token = ₹10, part of the price.
 - The ₹10 token is a mock only; no payment is processed.
 - Listing price must be at least ₹40.
-- Discount is 30% at listing time, rising linearly to 50% at pickup_deadline. Price is rounded to the nearest whole rupee. Reservation and on-screen pricing use the same formula.
+- Regular listings use a discount of 30% at listing time, rising linearly to 50% at pickup_deadline. Price is rounded to the nearest whole rupee. Reservation and on-screen pricing use the same formula.
+- Listings may be regular food or surprise bags.
+- Surprise bags use a flat whole-rupee price of at least ₹40 and never receive a falling discount.
+- A surprise bag seller must enter a contents summary and original value. The original value must be at least the flat selling price.
+- Surprise bags cannot offer tasting and may not create taste reservations.
 - A reservation stores its calculated locked price; later discounts do not change that booking.
 - consume_by is at least 1 hour after pickup_deadline.
 - Listing quantity is remaining stock. A successful reservation decrements it in the same transaction that creates the booking.

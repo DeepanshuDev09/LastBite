@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import jsQR from "jsqr";
 import { getBalanceDue } from "../../services/payments.js";
 import { declineTasteBooking, verifyPickupCode } from "../../services/bookings.js";
 
@@ -9,21 +10,111 @@ export default function VerifyCode() {
   const [error, setError] = useState("");
   const [declineReason, setDeclineReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const scanFrameRef = useRef(null);
 
-  async function lookUp(event) {
-    event.preventDefault();
+  function stopCamera() {
+    if (scanFrameRef.current) {
+      cancelAnimationFrame(scanFrameRef.current);
+      scanFrameRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setCameraOpen(false);
+  }
+
+  useEffect(() => () => {
+    if (scanFrameRef.current) cancelAnimationFrame(scanFrameRef.current);
+    if (streamRef.current) streamRef.current.getTracks().forEach((track) => track.stop());
+  }, []);
+
+  async function lookUpCode(pickupCode) {
+    const trimmedCode = String(pickupCode ?? "").trim();
+    if (!/^\d{6}$/.test(trimmedCode)) {
+      setError("Enter or scan a valid six-digit pickup code.");
+      return;
+    }
     setMessage("");
     setError("");
     setBooking(null);
     setBusy(true);
     try {
-      const match = await verifyPickupCode(code.trim());
+      const match = await verifyPickupCode(trimmedCode);
       setBooking(match);
       setMessage("Active reservation found. Confirm pickup to complete it.");
     } catch (lookupError) {
       setError(lookupError.message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function lookUp(event) {
+    event.preventDefault();
+    await lookUpCode(code);
+  }
+
+  async function startCamera() {
+    setCameraError("");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("Camera scanning is not supported in this browser. Use manual entry.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraOpen(true);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+
+      function scanFrame() {
+        const video = videoRef.current;
+        if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+          scanFrameRef.current = requestAnimationFrame(scanFrame);
+          return;
+        }
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const image = context.getImageData(0, 0, canvas.width, canvas.height);
+        const detected = jsQR(image.data, image.width, image.height, {
+          inversionAttempts: "dontInvert",
+        });
+        const scannedCode = detected?.data?.trim();
+        if (/^\d{6}$/.test(scannedCode)) {
+          stopCamera();
+          setCode(scannedCode);
+          void lookUpCode(scannedCode);
+          return;
+        }
+        scanFrameRef.current = requestAnimationFrame(scanFrame);
+      }
+      scanFrameRef.current = requestAnimationFrame(scanFrame);
+    } catch (cameraAccessError) {
+      if (cameraAccessError?.name === "NotAllowedError" || cameraAccessError?.name === "PermissionDeniedError") {
+        setCameraError("Camera access was denied. Allow camera permission or use manual entry.");
+      } else if (cameraAccessError?.name === "NotFoundError") {
+        setCameraError("No camera was found. Use manual entry.");
+      } else {
+        setCameraError(`Could not start the camera: ${cameraAccessError?.message ?? "Unknown camera error"}. Use manual entry.`);
+      }
+      stopCamera();
     }
   }
 
@@ -63,6 +154,7 @@ export default function VerifyCode() {
   }
 
   function reset() {
+    stopCamera();
     setCode("");
     setBooking(null);
     setMessage("");
@@ -76,6 +168,18 @@ export default function VerifyCode() {
       <h1>Verify pickup</h1>
       <p className="intro">Enter a customer's six-digit pickup code to review the reservation and remaining balance.</p>
       <form className="form-stack panel" onSubmit={lookUp}>
+        <div className="camera-controls">
+          {!cameraOpen
+            ? <button className="button secondary" type="button" onClick={startCamera} disabled={busy || Boolean(booking)}>Scan QR with camera</button>
+            : <button className="button secondary" type="button" onClick={stopCamera}>Stop camera</button>}
+        </div>
+        {cameraOpen && (
+          <div className="scanner-panel">
+            <video ref={videoRef} className="scanner-video" muted playsInline />
+            <p className="muted">Point the camera at the customer's pickup QR code.</p>
+          </div>
+        )}
+        {cameraError && <p role="alert" className="notice error">{cameraError}</p>}
         <label>Pickup code
           <input
             value={code}
