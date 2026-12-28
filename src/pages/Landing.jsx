@@ -7,6 +7,12 @@ const steps = [
   ["03", "Pick up and enjoy", "Collect before the deadline. Every listing gets a bigger discount as pickup nears."],
 ];
 
+const benefits = [
+  ["01", "A better deal on dinner", "Find good food at a lower price, with pickup details and declared allergens in view."],
+  ["02", "More value for kitchens", "Turn extra portions into a sale instead of letting today's good food go to waste."],
+  ["03", "A little more to share", "Eligible unsold portions can be claimed by community partners after pickup closes."],
+];
+
 export default function Landing() {
   return (
     <div className="app-shell">
@@ -59,6 +65,23 @@ export default function Landing() {
           </div>
         </section>
 
+        <section className="impact-section" aria-labelledby="impact-heading">
+          <div className="impact-heading">
+            <span className="eyebrow">A better kind of food loop</span>
+            <h2 id="impact-heading">Good for your table.<br />Good for your neighbourhood.</h2>
+            <p className="intro">One simple choice brings local kitchens and nearby food lovers a little closer.</p>
+          </div>
+          <div className="impact-grid">
+            {benefits.map(([number, title, description]) => (
+              <article className="impact-card" key={number}>
+                <span className="impact-icon" aria-hidden="true">{number}</span>
+                <h3>{title}</h3>
+                <p>{description}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
         <section className="taste-section" id="taste-first">
           <div className="taste-photo">
             <img
@@ -72,6 +95,18 @@ export default function Landing() {
             <h2>Taste First</h2>
             <p className="intro">Some kitchens offer a small taste at pickup. Try it before deciding whether to pay the remaining balance.</p>
             <Link className="text-link" to="/browse">Explore meals <span aria-hidden="true">→</span></Link>
+          </div>
+        </section>
+
+        <section className="landing-cta">
+          <div className="cta-copy">
+            <span className="eyebrow">Your next good meal is nearby</span>
+            <h2>Make room for one more good thing.</h2>
+            <p>Browse today's finds, or bring your own kitchen into the neighbourhood food loop.</p>
+          </div>
+          <div className="hero-actions">
+            <Link className="button" to="/browse">Find a meal <span aria-hidden="true">→</span></Link>
+            <Link className="button secondary" to="/signup?role=seller">Join as a kitchen</Link>
           </div>
         </section>
       </main>
